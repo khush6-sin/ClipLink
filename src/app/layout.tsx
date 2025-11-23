@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Shrinkrr://",
-  description: "Shrinkrr:// is a url shortner website ",
+  title: "ClipLink",
+  description: "ClipLink shortens your long URLS ",
 };
 
 export default function RootLayout({
