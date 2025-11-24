@@ -1,37 +1,64 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Url from "@/lib/models/Url";
+import { redis } from "@/lib/redis";
 
 interface Params {
-  shortCode: string; //revert here
+  shortCode: string;
 }
 
 export async function GET(
   req: Request,
   context: { params: Params | Promise<Params> }
 ) {
-  await connectDB();
-
-  // Unwrap params if it’s a promise
   const params = await context.params;
   const { shortCode } = params;
 
+
+  const cached = await redis.get(shortCode);
+
+  if (cached) {
+   
+
+    await connectDB();
+
+    const urlEntry = await Url.findOne({ shortCode });
+
+    if (urlEntry) {
+      const today = new Date().toISOString().slice(0, 10);
+
+      urlEntry.clickCount += 1;
+      if (urlEntry.lastClickDate === today) {
+        urlEntry.clicksToday += 1;
+      } else {
+        urlEntry.clicksToday = 1;
+        urlEntry.lastClickDate = today;
+      }
+
+      await urlEntry.save();
+    }
+
+    return NextResponse.redirect(cached as string);
+  }
+
+  
+  await connectDB();
   const url = await Url.findOne({ shortCode });
 
   if (!url) {
     return NextResponse.json({ error: "Short URL not found" }, { status: 404 });
   }
 
-  // Check expiry
+  // Expiry check
   if (new Date() > url.expiresAt) {
-    return NextResponse.json(
-      { error: "Short URL has expired" },
-      { status: 410 }
-    );
+    return NextResponse.json({ error: "Short URL expired" }, { status: 410 });
   }
 
-  // Update click counts
-  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+
+  await redis.set(shortCode, url.originalUrl, { ex: 2592000 });
+
+
+  const today = new Date().toISOString().slice(0, 10);
   url.clickCount += 1;
 
   if (url.lastClickDate === today) {
@@ -43,6 +70,6 @@ export async function GET(
 
   await url.save();
 
-  // Redirect to original URL
+  // Redirect user
   return NextResponse.redirect(url.originalUrl);
 }
